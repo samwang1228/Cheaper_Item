@@ -13,36 +13,35 @@ from app.scrapers.base import BaseScraper, PlatformBlockedError
 
 _CACHE_TTL_SECONDS = 1800  # 30 minutes
 _PRICE_RE = re.compile(r"(\d[\d,]*(?:\.\d+)?)")
-
-_MERCHANT_SEARCH_URLS: list[tuple[tuple[str, ...], str]] = [
-    (("蝦皮", "shopee"), "https://shopee.tw/search?keyword={q}&order=asc&sortBy=price"),
-    (("momo",), "https://www.momoshop.com.tw/search/searchShop.jsp?keyword={q}&searchType=2"),
-    (("酷澎", "coupang"), "https://www.tw.coupang.com/np/search?q={q}"),
-    (("pchome",), "https://24h.pchome.com.tw/search/?q={q}&sort=prc/ac"),
-    (("yahoo",), "https://tw.buy.yahoo.com/search/product?p={q}&sort=price"),
-    (("博客來", "books"), "https://search.books.com.tw/search/query/key/{q}/cat/all"),
-    (("樂天", "rakuten"), "https://www.rakuten.com.tw/search/{q}/?s=2"),
-    (("露天", "ruten"), "https://www.ruten.com.tw/find/?q={q}&sort=prc%2Fac"),
-    (("家樂福", "carrefour"), "https://online.carrefour.com.tw/zh/search?q={q}"),
-    (("東森", "etmall"), "https://www.etmall.com.tw/Search?keyword={q}"),
-    (("friday",), "https://shopping.friday.tw/ec2/search?keyword={q}"),
-    (("屈臣氏", "watsons"), "https://www.watsons.com.tw/search?text={q}"),
-    (("康是美", "cosmed"), "https://shop.cosmed.com.tw/v2/Search?q={q}"),
-]
+_PROMO_BRACKET_RE = re.compile(r"^(\s*[\[【(（][^\]】)）]{1,30}[\]】)）]\s*)+")
 
 
-def _resolve_product_url(raw_url: str, query: str, source: str | None) -> str:
-    """Resolve a working browser URL from a Google Shopping API result.
+def _clean_title_for_google_shop(title: str) -> str:
+    """Strip leading promotional brackets and trim long titles for Google Shopping lookup.
 
-    Google Shopping APIs often return internal ``ibp=oshop`` overlay URLs that
-    render as blank pages when opened directly in a desktop browser tab. This
-    helper keeps genuine merchant URLs and otherwise builds a direct merchant
-    price-sorted search link using the user's clean query (avoiding long
-    SEO-stuffed seller titles that cause merchant sites to return 0 results).
+    Args:
+        title: Raw product title returned by the API.
+
+    Returns:
+        Concise cleaned title suitable for a Google Shopping ``udm=28`` query.
+    """
+    cleaned = _PROMO_BRACKET_RE.sub("", title).strip()
+    if not cleaned:
+        cleaned = title.strip()
+    return cleaned[:55].strip()
+
+
+def _resolve_product_url(raw_url: str, title: str, source: str | None) -> str:
+    """Resolve a 0-credit browser URL that opens the specific item on Google Shopping.
+
+    If the API already returned a genuine direct merchant URL, it is kept as-is.
+    Otherwise, returns a clean desktop Google Shopping (``udm=28``, without the
+    broken ``ibp=oshop`` overlay parameter) URL targeting the exact product title
+    and merchant name so the user can click through to the store at zero API cost.
 
     Args:
         raw_url: Raw ``link`` or ``product_link`` value from the API.
-        query: Clean user search query.
+        title: Product title.
         source: Merchant/store name reported by Google Shopping.
 
     Returns:
@@ -58,16 +57,12 @@ def _resolve_product_url(raw_url: str, query: str, source: str | None) -> str:
     if not is_broken_google_overlay and url.startswith(("http://", "https://")):
         return url
 
-    clean_query = query.replace("/", " ").strip()
-    encoded_term = quote(clean_query, safe="")
-    source_lower = (source or "").lower()
-
-    for keywords, template in _MERCHANT_SEARCH_URLS:
-        if any(kw in source_lower for kw in keywords):
-            return template.format(q=encoded_term)
-
-    fallback_query = f"{source} {clean_query}".strip() if source else clean_query
-    return f"https://www.google.com/search?q={quote(fallback_query)}&hl=zh-TW&gl=tw"
+    clean_title = _clean_title_for_google_shop(title)
+    if source and source.lower() not in clean_title.lower():
+        shop_query = f"{clean_title} {source}"
+    else:
+        shop_query = clean_title
+    return f"https://www.google.com/search?q={quote(shop_query)}&udm=28&hl=zh-tw&gl=tw"
 
 
 def _parse_price(raw) -> int | None:
@@ -280,7 +275,7 @@ class GoogleShoppingScraper(BaseScraper):
                 continue
 
             source = (entry.get("source") or "").strip() or None
-            url = _resolve_product_url(entry.get("link") or "", query, source)
+            url = _resolve_product_url(entry.get("link") or "", title, source)
             items.append(
                 ProductItem(
                     platform_id=self.platform_id,
@@ -359,12 +354,12 @@ class GoogleShoppingScraper(BaseScraper):
 
             source = (entry.get("source") or "").strip() or None
             raw_url = entry.get("link") or entry.get("product_link") or ""
-            fallback_url = _resolve_product_url(raw_url, query, source)
+            url = _resolve_product_url(raw_url, title, source)
             page_token = (entry.get("immersive_product_page_token") or "").strip()
-            url = (
-                self._register_token(page_token, fallback_url, source)
+            direct_url = (
+                self._register_token(page_token, url, source)
                 if page_token
-                else fallback_url
+                else None
             )
             items.append(
                 ProductItem(
@@ -375,6 +370,7 @@ class GoogleShoppingScraper(BaseScraper):
                     price=price,
                     original_price=orig,
                     url=url,
+                    direct_url=direct_url,
                     image_url=(entry.get("thumbnail") or "").strip() or None,
                 )
             )
@@ -426,7 +422,7 @@ class GoogleShoppingScraper(BaseScraper):
             try:
                 items = await self._search_serpapi(client, query, limit, serpapi_key)
                 self._cache[cache_key] = (now, "SerpApi", items)
-                self._last_note[cache_key] = "來源：SerpApi（點擊直連真實商品頁）"
+                self._last_note[cache_key] = "來源：SerpApi（點卡片免費進 Google 購物）"
                 return list(items)
             except Exception as exc:
                 errors.append(f"SerpApi：{exc}")
@@ -449,7 +445,11 @@ class GoogleShoppingScraper(BaseScraper):
             try:
                 items = await self._search_serpapi(client, query, limit, serpapi_key)
                 self._cache[cache_key] = (now, "SerpApi", items)
-                note = "來源：SerpApi（自動備援）" if errors else "來源：SerpApi（點擊直連真實商品頁）"
+                note = (
+                    "來源：SerpApi（自動備援）"
+                    if errors
+                    else "來源：SerpApi（點卡片免費進 Google 購物）"
+                )
                 self._last_note[cache_key] = note
                 return list(items)
             except Exception as exc:

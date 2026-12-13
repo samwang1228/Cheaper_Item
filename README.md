@@ -13,7 +13,7 @@ A locally hosted cross-platform product price comparison tool built with FastAPI
 - **momo Direct / Shopee Direct**: Disabled by default due to official WAF and login restrictions; when enabled and blocked, gracefully degrades with a one-click direct search link to the original site.
 
 ## Features
-- Concurrent multi-platform search sorted by price (cheapest first by default).
+- Concurrent multi-platform search sorted by total price or **auto-calculated unit price** (e.g., parses `(24入/箱)(環保無標籤版)x2箱` → 48 bottles → `NT$ 16.2 / bottle`).
 - Built-in **strict relevance filter** (enabled by default, toggleable to relaxed mode) to filter out unrelated low-priced items.
 - **Min / Max price** filtering (pushed down to platform search parameters to skip cheap accessories).
 - **Exclude keywords** filter (e.g., `保護套 殼 貼` to filter out cases/accessories).
@@ -86,6 +86,7 @@ cheaper_item/
 │   ├── main.py                # FastAPI entry point, routes, and /api/go redirector
 │   ├── models.py              # Pydantic data models
 │   ├── relevance.py           # CJK/spec tokenization and strict/relaxed relevance filter
+│   ├── unit_price.py          # Automatic pack-size parsing and per-unit price calculator
 │   └── scrapers/
 │       ├── __init__.py        # Concurrent multi-platform search orchestrator
 │       ├── base.py            # Base scraper interface

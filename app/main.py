@@ -12,6 +12,7 @@ from app.models import PlatformStatus, ProductItem, SearchResponse
 from app.relevance import filter_by_relevance
 from app.scrapers import SCRAPERS, search_all_platforms
 from app.scrapers.google_shopping import GoogleShoppingScraper
+from app.unit_price import enrich_unit_prices
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 STATIC_DIR = BASE_DIR / "static"
@@ -134,7 +135,9 @@ async def search_products(
         None, description="排除關鍵字，以逗號或空白分隔（例如：保護套 殼 貼）"
     ),
     strict: bool = Query(True, description="是否啟用精準關鍵字比對（過濾不相關商品）"),
-    sort: Literal["price_asc", "price_desc"] = Query("price_asc", description="排序方式"),
+    sort: Literal["price_asc", "price_desc", "unit_price_asc"] = Query(
+        "price_asc", description="排序方式"
+    ),
     limit: int = Query(40, ge=5, le=60, description="每個平台最多抓取筆數"),
 ) -> SearchResponse:
     """Search selected platforms concurrently, filter results, and sort by price.
@@ -146,7 +149,7 @@ async def search_products(
         max_price: Optional maximum price filter in TWD.
         exclude: Optional keywords to exclude from product titles.
         strict: If True, enforce strict relevance matching against query tokens.
-        sort: Price sort order (``price_asc`` or ``price_desc``).
+        sort: Sort order (``price_asc``, ``price_desc``, or ``unit_price_asc``).
         limit: Maximum items to fetch per platform.
 
     Returns:
@@ -170,9 +173,19 @@ async def search_products(
     items = filter_by_relevance(items, query_str, strict=strict)
     items = _deduplicate_items(items)
     items = _apply_filters(items, min_price=min_price, max_price=max_price, exclude=exclude)
+    items = enrich_unit_prices(items)
     _sync_platform_counts(statuses, items, strict=strict)
 
-    items.sort(key=lambda x: x.price, reverse=(sort == "price_desc"))
+    if sort == "unit_price_asc":
+        items.sort(
+            key=lambda x: (
+                0 if x.unit_price is not None else 1,
+                x.unit_price if x.unit_price is not None else float(x.price),
+                x.price,
+            )
+        )
+    else:
+        items.sort(key=lambda x: x.price, reverse=(sort == "price_desc"))
 
     prices = [it.price for it in items]
     return SearchResponse(

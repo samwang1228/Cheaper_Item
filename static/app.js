@@ -49,6 +49,7 @@ const I18N = {
     excludePlaceholder: "例：保護套 殼 貼 充電線",
     sortLabel: "排序",
     sortAsc: "價格：低 → 高",
+    sortUnitAsc: "單價：低 → 高（每瓶/每入）",
     sortDesc: "價格：高 → 低",
     platformsLabel: "搜尋平台：",
     googleTooltip: "透過 Google 購物一次聚合 momo、蝦皮、博客來、樂天等平台",
@@ -77,6 +78,10 @@ const I18N = {
     foundCount: (n, ms) => `找到 ${n} 筆（${ms} ms）`,
     totalItems: (n) => `${n} 件`,
     cheapestBadge: "👑 最便宜",
+    cheapestUnitBadge: "👑 單價最便宜",
+    unitPriceLabel: (unitPrice, label, count) => `每${label} NT$ ${unitPrice}（共 ${count} ${label}）`,
+    directBtn: "⚡ 直連",
+    directBtnTooltip: "消耗 1 次 SerpApi 額度直接跳轉電商真實商品頁（會快取）",
     unavailableFallback: "暫時無法取得資料",
     platformNames: {
       google_shopping: "Google 購物（跨平台）",
@@ -100,6 +105,7 @@ const I18N = {
     excludePlaceholder: "e.g. case cover cable",
     sortLabel: "Sort",
     sortAsc: "Price: Low → High",
+    sortUnitAsc: "Unit Price: Low → High",
     sortDesc: "Price: High → Low",
     platformsLabel: "Platforms:",
     googleTooltip: "Aggregates momo, Shopee, Books.com.tw, Rakuten, Coupang via Google Shopping",
@@ -128,6 +134,10 @@ const I18N = {
     foundCount: (n, ms) => `${n} items (${ms} ms)`,
     totalItems: (n) => `${n} items`,
     cheapestBadge: "👑 Cheapest",
+    cheapestUnitBadge: "👑 Best Unit Price",
+    unitPriceLabel: (unitPrice, label, count) => `NT$ ${unitPrice} / ${label} (${count})`,
+    directBtn: "⚡ Direct",
+    directBtnTooltip: "Uses 1 SerpApi credit to jump directly to the merchant page (cached)",
     unavailableFallback: "Temporarily unavailable",
     platformNames: {
       google_shopping: "Google Shopping",
@@ -389,11 +399,18 @@ function renderResults(data) {
   statMin.textContent = formatTWD(data.min_price);
   statMax.textContent = formatTWD(data.max_price);
 
-  const isAsc = sortSelect.value === "price_asc";
+  const sortMode = sortSelect.value;
+  const isCheapestSort = sortMode === "price_asc" || sortMode === "unit_price_asc";
+  const cheapestLabel =
+    sortMode === "unit_price_asc" ? t().cheapestUnitBadge : t().cheapestBadge;
+
   resultsContainer.className = currentView === "list" ? "results-list" : "results-grid";
   resultsContainer.innerHTML = data.items
     .map((item, idx) => {
-      const isCheapest = isAsc && idx === 0;
+      const isCheapest =
+        isCheapestSort &&
+        idx === 0 &&
+        (sortMode !== "unit_price_asc" || item.unit_price !== null);
       const displayPlatform = getPlatformLabel(item.platform_id, item.platform_name);
       const discountPct =
         item.original_price && item.original_price > item.price
@@ -404,27 +421,48 @@ function renderResults(data) {
         ? `<img src="${escapeHtml(item.image_url)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=thumb-placeholder>🛍️</span>'" />`
         : `<span class="thumb-placeholder">🛍️</span>`;
 
+      const unitPriceHtml =
+        item.unit_price !== null && item.unit_price !== undefined && item.unit_count
+          ? `<div class="unit-price-tag">${escapeHtml(t().unitPriceLabel(item.unit_price, item.unit_label || "入", item.unit_count))}</div>`
+          : "";
+
+      const directBtnHtml = item.direct_url
+        ? `<a class="direct-btn" href="${escapeHtml(item.direct_url)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(t().directBtnTooltip)}">${escapeHtml(t().directBtn)}</a>`
+        : "";
+
       return `
-        <a class="product-card ${isCheapest ? "cheapest" : ""}" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">
+        <div class="product-card ${isCheapest ? "cheapest" : ""}" data-url="${escapeHtml(item.url)}">
           <div class="rank-col">#${idx + 1}</div>
           <div class="thumb-wrap">${thumbHtml}</div>
           <div class="info-col">
             <div class="badges-row">
               <span class="platform-badge platform-${escapeHtml(item.platform_id)}">${escapeHtml(displayPlatform)}</span>
               ${item.source_name ? `<span class="source-badge">${escapeHtml(item.source_name)}</span>` : ""}
-              ${isCheapest ? `<span class="cheapest-badge">${escapeHtml(t().cheapestBadge)}</span>` : ""}
+              ${isCheapest ? `<span class="cheapest-badge">${escapeHtml(cheapestLabel)}</span>` : ""}
               ${discountPct >= 5 ? `<span class="discount-badge">-${discountPct}%</span>` : ""}
             </div>
-            <div class="product-title">${escapeHtml(item.title)}</div>
+            <a class="product-title" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title)}</a>
           </div>
           <div class="price-col">
             <div class="price-main">${formatTWD(item.price)}</div>
             ${item.original_price ? `<div class="price-orig">${formatTWD(item.original_price)}</div>` : ""}
+            ${unitPriceHtml}
+            ${directBtnHtml}
           </div>
-        </a>
+        </div>
       `;
     })
     .join("");
+
+  resultsContainer.querySelectorAll(".product-card").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("a")) return;
+      const targetUrl = card.getAttribute("data-url");
+      if (targetUrl) {
+        window.open(targetUrl, "_blank", "noopener,noreferrer");
+      }
+    });
+  });
 }
 
 // Initialize platform chip toggle handlers
@@ -442,6 +480,29 @@ langEnBtn.addEventListener("click", () => applyLanguage("en"));
 
 viewListBtn.addEventListener("click", () => setView("list"));
 viewGridBtn.addEventListener("click", () => setView("grid"));
+
+/**
+ * Sort cached search results in-place according to the active sort selector.
+ */
+function resortCachedResults() {
+  if (!lastSearchData || !lastSearchData.items.length) return;
+  const mode = sortSelect.value;
+  lastSearchData.items.sort((a, b) => {
+    if (mode === "unit_price_asc") {
+      const aHas = a.unit_price !== null && a.unit_price !== undefined ? 0 : 1;
+      const bHas = b.unit_price !== null && b.unit_price !== undefined ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      const aVal = aHas === 0 ? a.unit_price : a.price;
+      const bVal = bHas === 0 ? b.unit_price : b.price;
+      if (aVal !== bVal) return aVal - bVal;
+      return a.price - b.price;
+    }
+    return mode === "price_desc" ? b.price - a.price : a.price - b.price;
+  });
+  renderResults(lastSearchData);
+}
+
+sortSelect.addEventListener("change", resortCachedResults);
 
 searchForm.addEventListener("submit", (e) => {
   e.preventDefault();

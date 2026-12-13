@@ -13,7 +13,11 @@ class ProductItem(BaseModel):
     title: str
     price: int
     original_price: Optional[int] = None
+    unit_count: Optional[int] = None
+    unit_label: Optional[str] = None
+    unit_price: Optional[float] = None
     url: str
+    direct_url: Optional[str] = None
     image_url: Optional[str] = None
     description: Optional[str] = None
 
