@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cheaper Item｜跨平台比價搜尋器</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="brand">
+        <span class="brand-icon">🏷️</span>
+        <div>
+          <h1>Cheaper Item</h1>
+          <p class="subtitle" data-i18n="subtitle">跨平台即時搜尋，從最便宜開始列出</p>
+        </div>
+      </div>
+      <div class="lang-switch" role="group" aria-label="Language switcher">
+        <button type="button" id="langZhBtn" class="lang-btn active" data-lang="zh">中文</button>
+        <button type="button" id="langEnBtn" class="lang-btn" data-lang="en">EN</button>
+      </div>
+    </header>
+
+    <section class="search-panel">
+      <form id="searchForm" class="search-form">
+        <div class="search-input-wrap">
+          <input
+            type="text"
+            id="queryInput"
+            data-i18n-placeholder="queryPlaceholder"
+            placeholder="輸入想比價的商品名稱，例如：AirPods Pro、羅技滑鼠、Switch..."
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="searchBtn" class="btn-primary">
+            <span class="btn-text" data-i18n="searchBtn">開始比價</span>
+          </button>
+        </div>
+
+        <div class="filters-row">
+          <div class="filter-group">
+            <label for="minPrice" data-i18n="minPriceLabel">最低價 (NT$)</label>
+            <input type="number" id="minPrice" min="0" data-i18n-placeholder="minPricePlaceholder" placeholder="例：1000" />
+          </div>
+          <div class="filter-group">
+            <label for="maxPrice" data-i18n="maxPriceLabel">最高價 (NT$)</label>
+            <input type="number" id="maxPrice" min="0" data-i18n-placeholder="maxPricePlaceholder" placeholder="例：10000" />
+          </div>
+          <div class="filter-group filter-wide">
+            <label for="excludeInput" data-i18n="excludeLabel">排除關鍵字（過濾配件，空白或逗號分隔）</label>
+            <input type="text" id="excludeInput" data-i18n-placeholder="excludePlaceholder" placeholder="例：保護套 殼 貼 充電線" />
+          </div>
+          <div class="filter-group">
+            <label for="sortSelect" data-i18n="sortLabel">排序</label>
+            <select id="sortSelect">
+              <option value="price_asc" selected data-i18n="sortAsc">價格：低 → 高</option>
+              <option value="price_desc" data-i18n="sortDesc">價格：高 → 低</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="platforms-row">
+          <span class="platforms-label" data-i18n="platformsLabel">搜尋平台：</span>
+          <div id="platformCheckboxes" class="platform-chips">
+            <label class="chip-toggle active" data-platform="google_shopping" data-i18n-title="googleTooltip" title="透過 Google 購物一次聚合 momo、蝦皮、博客來、樂天等平台">
+              <input type="checkbox" value="google_shopping" checked />
+              <span data-i18n="platGoogle">Google 購物（momo/蝦皮等）</span>
+            </label>
+            <label class="chip-toggle active" data-platform="pchome">
+              <input type="checkbox" value="pchome" checked />
+              <span data-i18n="platPchome">PChome 24h</span>
+            </label>
+            <label class="chip-toggle active" data-platform="yahoo">
+              <input type="checkbox" value="yahoo" checked />
+              <span data-i18n="platYahoo">Yahoo 購物中心</span>
+            </label>
+            <label class="chip-toggle" data-platform="momo">
+              <input type="checkbox" value="momo" />
+              <span data-i18n="platMomo">momo 直連</span>
+            </label>
+            <label class="chip-toggle" data-platform="shopee">
+              <input type="checkbox" value="shopee" />
+              <span data-i18n="platShopee">蝦皮直連</span>
+            </label>
+          </div>
+          <label class="strict-toggle" data-i18n-title="strictTooltip" title="要求商品標題包含所有關鍵字與規格（如 600ml），過濾不相關商品">
+            <input type="checkbox" id="strictToggle" checked />
+            <span data-i18n="strictLabel">精準比對</span>
+          </label>
+        </div>
+      </form>
+
+      <div id="historyBar" class="history-bar hidden">
+        <span class="history-label" data-i18n="historyLabel">最近搜尋：</span>
+        <div id="historyChips" class="history-chips"></div>
+      </div>
+    </section>
+
+    <section id="statusSection" class="status-section hidden">
+      <div id="platformStatusGrid" class="platform-status-grid"></div>
+    </section>
+
+    <section id="summarySection" class="summary-section hidden">
+      <div class="summary-stats">
+        <div class="stat">
+          <span class="stat-label" data-i18n="statTotalLabel">符合商品</span>
+          <strong id="statTotal">0</strong>
+        </div>
+        <div class="stat stat-highlight">
+          <span class="stat-label" data-i18n="statMinLabel">最低價格</span>
+          <strong id="statMin">-</strong>
+        </div>
+        <div class="stat">
+          <span class="stat-label" data-i18n="statMaxLabel">最高價格</span>
+          <strong id="statMax">-</strong>
+        </div>
+      </div>
+      <div class="view-controls">
+        <button type="button" id="viewListBtn" class="view-btn active" data-i18n="viewList">☰ 清單</button>
+        <button type="button" id="viewGridBtn" class="view-btn" data-i18n="viewGrid">⊞ 卡片</button>
+      </div>
+    </section>
+
+    <section id="loadingSection" class="loading-section hidden">
+      <div class="spinner"></div>
+      <p data-i18n="loadingText">正在同步搜尋各大平台，請稍候...</p>
+    </section>
+
+    <section id="emptySection" class="empty-section hidden">
+      <div class="empty-icon">🔍</div>
+      <h3 id="emptyTitle" data-i18n="emptyTitle">找不到符合條件的商品</h3>
+      <p id="emptyDesc" data-i18n="emptyDescRelaxed">試著調整關鍵字、放寬價格區間或減少排除詞。</p>
+      <button type="button" id="relaxBtn" class="btn-secondary hidden" data-i18n="relaxBtn">改用寬鬆比對重新搜尋</button>
+    </section>
+
+    <main id="resultsContainer" class="results-list"></main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
